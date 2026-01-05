@@ -20,7 +20,7 @@ You can use it as:
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python convert_font_gui.py
+python font_convert_gui.py
 ````
 
 ### Linux / macOS
@@ -29,7 +29,7 @@ python convert_font_gui.py
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python convert_font_gui.py
+python font_convert_gui.py
 ```
 
 ---
@@ -56,7 +56,7 @@ py --version
 
 Open the folder where these files are located:
 
-- `convert_font_gui.py`
+- `font_convert_gui.py`
 - `requirements.txt`
 
 Then open a terminal **in that folder**.
@@ -113,7 +113,7 @@ pip install brotli
 ### Start the app
 
 ```bash
-python convert_font_gui.py
+python font_convert_gui.py
 ```
 
 ### Most common workflow (simple)
@@ -160,14 +160,14 @@ Outputs (attempted):
 ### Convert one file
 
 ```bash
-python convert_font.py path/to/font.ttf
+python font_convert_cli.py path/to/font.ttf
 ```
 
 Examples:
 
 ```bash
-python convert_font.py "C:\Fonts\MyFont.ttf"
-python convert_font.py ./fonts/MyFont.otf
+python font_convert_cli.py "C:\Fonts\MyFont.ttf"
+python font_convert_cli.py ./fonts/MyFont.otf
 ```
 
 What happens:

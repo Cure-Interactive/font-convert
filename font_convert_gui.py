@@ -3,22 +3,20 @@
 # [🐍 Python Script] [🪟 CustomTkinter GUI] [🔤 Font Converter]
 # =============================================================================
 """
-convert_font_gui — CustomTkinter GUI wrapper for font conversion.
+font_convert_gui — CustomTkinter GUI wrapper for font conversion.
 
-What this is:
-- A GUI front-end around `convert_font_core.convert_font()`.
-- Lets you select an input font file and optional output directory.
-- Lets you choose output formats (ttf/otf/woff/woff2/svg) and overwrite behavior.
-- Runs conversion in a background thread to keep the UI responsive.
+Adds persistence:
+- Recent input files (up to 10 by default) stored in local `config.json` beside this script.
+- Per-font settings stored beside the input font file as:
+    font_convert_<SANITIZED_FONT_BASENAME>.json
 
-Behavior compatibility:
-- If you don't choose formats, default is "all supported formats except the input format",
-  matching the original CLI behavior. :contentReference[oaicite:12]{index=12}
-- Default output directory is the input file’s directory, matching original. :contentReference[oaicite:13]{index=13}
-- EOT not supported. :contentReference[oaicite:14]{index=14} :contentReference[oaicite:15]{index=15}
+Per-font settings saved/loaded:
+- Output folder (optional)
+- Selected output formats (or "default" behavior)
+- Overwrite toggle
 
 Run:
-  python convert_font_gui.py
+  python font_convert_gui.py
 """
 
 from __future__ import annotations
@@ -35,12 +33,27 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from convert_font_core import (
+from font_convert_core import (
   SUPPORTED_FORMATS,
+  AppConfig,
+  FontSettings,
+  PERSIST_APP_CONFIG_FILENAME,
+  PERSIST_DEFAULT_MAX_RECENT,
   brotli_is_available,
-  convert_font,
+  font_convert,
   detect_input_format,
+  load_app_config,
+  load_font_settings,
+  norm_path,
+  now_iso_local,
+  push_recent_file,
+  save_app_config,
+  save_font_settings,
 )
+
+# =============================================================================
+# Persistence (shared helpers live in font_convert_core)
+# =============================================================================
 
 # =============================================================================
 # Window Icon (title bar / taskbar best-effort)
@@ -53,9 +66,6 @@ def set_window_icon(root, ico_path: str, png_path: str) -> None:
   - Linux/macOS: root.iconphoto(.png)
   Keeps a reference to PhotoImage to avoid GC.
   """
-  import os
-  import tkinter as tk
-
   ico_abs = os.path.abspath(ico_path) if ico_path else ""
   png_abs = os.path.abspath(png_path) if png_path else ""
 
@@ -100,6 +110,8 @@ def _open_folder(path: str) -> bool:
   Returns:
     True if an open command was issued, False otherwise.
   """
+  import sys
+
   path = os.path.abspath(path)
   if not os.path.isdir(path):
     return False
@@ -128,7 +140,7 @@ class ConvertFontApp(ctk.CTk):
   def __init__(self) -> None:
     super().__init__()
 
-    self._SCRIPT_DIR = os.path.abspath(os.path.dirname(__file__))  # if you don't already have it
+    self._SCRIPT_DIR = os.path.abspath(os.path.dirname(__file__))
 
     set_window_icon(
       self,
@@ -143,6 +155,20 @@ class ConvertFontApp(ctk.CTk):
 
     ctk.set_appearance_mode("System")
     ctk.set_default_color_theme("blue")
+
+    # --- Persistence (app-wide) ---
+    self._APP_CONFIG_PATH = os.path.join(self._SCRIPT_DIR, PERSIST_APP_CONFIG_FILENAME)
+    self._app_cfg: AppConfig = load_app_config(
+      self._APP_CONFIG_PATH,
+      default_max_recent=PERSIST_DEFAULT_MAX_RECENT,
+    )
+
+    # Mirrors used by UI logic.
+    self._max_recent: int = int(self._app_cfg.max_recent)
+    self._recent_files: list[str] = list(self._app_cfg.recent_files)
+
+    # Keep tidy on startup (best-effort).
+    save_app_config(self._APP_CONFIG_PATH, self._app_cfg)
 
     # --- State ---
     self._worker_thread: Optional[threading.Thread] = None
@@ -159,11 +185,182 @@ class ConvertFontApp(ctk.CTk):
 
     self._progress_var = tk.DoubleVar(value=0.0)
 
+    # Recent dropdown var
+    self._recent_var = tk.StringVar(value="")
+
     # --- Layout ---
     self._build_ui()
 
+    # Populate recent dropdown
+    self._refresh_recent_menu()
+
     # Poll events queue.
     self.after(50, self._poll_events)
+
+  # =============================================================================
+  # PERSISTENCE (APP CONFIG)
+  # =============================================================================
+
+  def _dedupe_keep_order(self, items: list[str]) -> list[str]:
+    """
+    Dedupe list while preserving order.
+
+    Note:
+      This is kept for backwards compatibility, but delegates to core helper.
+    """
+    from font_convert_core import dedupe_keep_order as _dedupe
+    return _dedupe(items)
+
+  def _filter_existing_recent(self, items: list[str]) -> list[str]:
+    """
+    Remove non-existent files from the recent list.
+
+    Note:
+      This is kept for backwards compatibility, but delegates to core helper.
+    """
+    from font_convert_core import filter_existing_files as _filter
+    return _filter(items)
+
+  def _save_app_config(self) -> None:
+    """
+    Write app config to local config.json (beside this script).
+    """
+    self._app_cfg = AppConfig(
+      max_recent=int(self._max_recent),
+      recent_files=list(self._recent_files[: self._max_recent]),
+    )
+    save_app_config(self._APP_CONFIG_PATH, self._app_cfg)
+
+  def _push_recent(self, input_path: str) -> None:
+    """
+    Add an input font file to the recent list (front), dedupe, trim, persist.
+    """
+    self._app_cfg = push_recent_file(self._app_cfg, input_path)
+    self._max_recent = int(self._app_cfg.max_recent)
+    self._recent_files = list(self._app_cfg.recent_files)
+    save_app_config(self._APP_CONFIG_PATH, self._app_cfg)
+    self._refresh_recent_menu()
+
+  def _refresh_recent_menu(self) -> None:
+    """
+    Update the Recent dropdown values.
+    """
+    values = list(self._recent_files)
+    if not values:
+      values = ["(none)"]
+      self._recent_var.set("(none)")
+      try:
+        self._recent_menu.configure(values=values, state="disabled")
+      except Exception:
+        pass
+      return
+
+    # If current selection invalid, set to the first item.
+    current = self._recent_var.get().strip()
+    if current not in values:
+      self._recent_var.set(values[0])
+
+    try:
+      self._recent_menu.configure(values=values, state="normal")
+    except Exception:
+      pass
+
+  def _on_recent_selected(self, value: str) -> None:
+    """
+    Called when the user selects a recent file from the dropdown.
+    """
+    v = (value or "").strip()
+    if not v or v == "(none)":
+      return
+
+    if not os.path.isfile(v):
+      # Remove dead entry and refresh.
+      self._recent_files = [x for x in self._recent_files if x != v]
+      self._save_app_config()
+      self._refresh_recent_menu()
+      messagebox.showerror("Recent File Missing", f"This file no longer exists:\n{v}")
+      return
+
+    self._select_input_font(v, source="recent")
+
+  # =============================================================================
+  # PERSISTENCE (PER-FONT SETTINGS)
+  # =============================================================================
+
+  def _load_font_settings(self, input_path: str) -> Optional[FontSettings]:
+    """
+    Load per-font settings JSON stored beside the font file.
+
+    Returns:
+      FontSettings if present and valid, else None.
+    """
+    try:
+      return load_font_settings(input_path)
+    except Exception:
+      return None
+
+  def _save_font_settings(self, input_path: str) -> None:
+    """
+    Save current UI settings for a given font into the font's directory.
+    Best-effort only.
+    """
+    try:
+      if not input_path or (not os.path.isfile(input_path)):
+        return
+
+      # Formats: if none checked => "default behavior" (all except input ext).
+      selected = [fmt for fmt in SUPPORTED_FORMATS if self._format_vars[fmt].get()]
+      use_default_formats = (len(selected) == 0)
+
+      out_dir = self._output_dir_var.get().strip()
+      use_default_output_dir = (out_dir == "")
+
+      settings = FontSettings(
+        use_default_output_dir=bool(use_default_output_dir),
+        output_dir=str(out_dir),
+        use_default_formats=bool(use_default_formats),
+        selected_formats=tuple(selected),
+        overwrite=bool(self._overwrite_var.get()),
+      )
+
+      save_font_settings(input_path, settings)
+    except Exception:
+      # Silent by design (don’t spam UI).
+      pass
+
+  def _apply_font_settings_or_defaults(self, input_path: str) -> None:
+    """
+    Apply per-font settings if present; otherwise apply defaults:
+    - Default formats: all except input ext
+    - Output dir: blank (means "use input folder" at convert time)
+    - Overwrite: False
+    """
+    settings = self._load_font_settings(input_path)
+
+    # Defaults first
+    self._overwrite_var.set(False)
+    self._output_dir_var.set("")  # keep optional; core will default to input folder
+    self._apply_default_format_selection_for_input(input_path)
+
+    if settings is None:
+      return
+
+    # Overwrite
+    self._overwrite_var.set(bool(settings.overwrite))
+
+    # Output dir
+    if (not settings.use_default_output_dir) and settings.output_dir.strip():
+      self._output_dir_var.set(settings.output_dir.strip())
+    else:
+      self._output_dir_var.set("")
+
+    # Formats
+    if (not settings.use_default_formats) and settings.selected_formats:
+      sel_set = {str(x).lower() for x in settings.selected_formats}
+      for fmt in SUPPORTED_FORMATS:
+        self._format_vars[fmt].set(fmt in sel_set)
+    else:
+      self._apply_default_format_selection_for_input(input_path)
 
   # =============================================================================
   # UI BUILD
@@ -180,9 +377,25 @@ class ConvertFontApp(ctk.CTk):
     top = ctk.CTkFrame(outer, corner_radius=12)
     top.pack(fill="x", padx=12, pady=(12, 8))
 
+    # Recent row
+    row0 = ctk.CTkFrame(top, fg_color="transparent")
+    row0.pack(fill="x", padx=10, pady=(10, 6))
+
+    ctk.CTkLabel(row0, text="Recent:", width=140, anchor="w").pack(side="left")
+
+    self._recent_menu = ctk.CTkOptionMenu(
+      row0,
+      variable=self._recent_var,
+      values=["(none)"],
+      command=self._on_recent_selected,
+      dynamic_resizing=False,
+      width=680,
+    )
+    self._recent_menu.pack(side="left", fill="x", expand=True, padx=(0, 8))
+
     # Input row
     row1 = ctk.CTkFrame(top, fg_color="transparent")
-    row1.pack(fill="x", padx=10, pady=(10, 6))
+    row1.pack(fill="x", padx=10, pady=(0, 6))
 
     ctk.CTkLabel(row1, text="Input Font File:", width=140, anchor="w").pack(side="left")
 
@@ -197,7 +410,11 @@ class ConvertFontApp(ctk.CTk):
 
     ctk.CTkLabel(row2, text="Output Folder (optional):", width=140, anchor="w").pack(side="left")
 
-    self._output_entry = ctk.CTkEntry(row2, textvariable=self._output_dir_var, placeholder_text="Defaults to input folder")
+    self._output_entry = ctk.CTkEntry(
+      row2,
+      textvariable=self._output_dir_var,
+      placeholder_text="Defaults to input folder",
+    )
     self._output_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
     ctk.CTkButton(row2, text="Browse…", width=110, command=self._pick_output_dir).pack(side="left")
@@ -240,6 +457,7 @@ class ConvertFontApp(ctk.CTk):
       variable=self._overwrite_var,
       onvalue=True,
       offvalue=False,
+      command=self._on_overwrite_toggle,
     ).pack(anchor="w", padx=10, pady=(0, 10))
 
     # Action row
@@ -311,6 +529,34 @@ class ConvertFontApp(ctk.CTk):
     self._log.delete("1.0", "end")
     self._append_log("[🧹 CLEARED]")
 
+  def _select_input_font(self, path: str, source: str = "browse") -> None:
+    """
+    Centralized “select input font” behavior:
+    - set input path
+    - push recent
+    - apply per-font settings (or defaults)
+    - log
+    """
+    if not path:
+      return
+
+    path = norm_path(path)
+    if not os.path.isfile(path):
+      messagebox.showerror("Input Font File", f"Input file not found:\n{path}")
+      return
+
+    self._input_path_var.set(path)
+    self._push_recent(path)
+
+    # Reflect selection in Recent dropdown (show the actual path string)
+    if path in self._recent_files:
+      self._recent_var.set(path)
+
+    # Apply saved settings (or defaults)
+    self._apply_font_settings_or_defaults(path)
+
+    self._append_log(f"[📄 INPUT:{source.upper()}] {path}")
+
   def _pick_input(self) -> None:
     """
     Pick an input font file.
@@ -325,15 +571,7 @@ class ConvertFontApp(ctk.CTk):
     if not path:
       return
 
-    self._input_path_var.set(path)
-
-    # Default output folder to input folder if unset.
-    if not self._output_dir_var.get().strip():
-      self._output_dir_var.set(os.path.dirname(os.path.abspath(path)))
-
-    self._apply_default_format_selection_for_input(path)
-
-    self._append_log(f"[📄 INPUT] {path}")
+    self._select_input_font(path, source="browse")
 
   def _pick_output_dir(self) -> None:
     """
@@ -344,6 +582,11 @@ class ConvertFontApp(ctk.CTk):
       return
     self._output_dir_var.set(path)
     self._append_log(f"[📁 OUT] {path}")
+
+    # Persist per-font settings immediately (best-effort).
+    in_path = self._input_path_var.get().strip()
+    if in_path:
+      self._save_font_settings(in_path)
 
   def _open_output_folder(self) -> None:
     """
@@ -358,14 +601,18 @@ class ConvertFontApp(ctk.CTk):
       messagebox.showinfo("Open Output Folder", "No output folder is set yet.")
       return
 
-    # Lazy import sys only when needed (keeps startup simple).
-    global sys  # noqa: PLW0603
-    import sys  # noqa: F401
-
     if _open_folder(out_dir):
       self._append_log(f"[📂 OPEN] {out_dir}")
     else:
       messagebox.showerror("Open Output Folder", f"Could not open:\n{out_dir}")
+
+  def _on_overwrite_toggle(self) -> None:
+    """
+    Called when overwrite checkbox toggles; persist for current font.
+    """
+    in_path = self._input_path_var.get().strip()
+    if in_path:
+      self._save_font_settings(in_path)
 
   def _on_format_toggle(self) -> None:
     """
@@ -375,10 +622,15 @@ class ConvertFontApp(ctk.CTk):
     if self._format_vars["woff2"].get() and (not brotli_is_available()):
       self._append_log("[⚠️ WARN] WOFF2 selected but brotli is not installed. Install: pip install brotli")
 
+    # Persist per-font settings immediately (best-effort).
+    in_path = self._input_path_var.get().strip()
+    if in_path:
+      self._save_font_settings(in_path)
+
   def _apply_default_format_selection_for_input(self, input_path: str) -> None:
     """
     Set checkbox defaults:
-    - all formats checked except the input format (mirrors original behavior). :contentReference[oaicite:16]{index=16}
+    - all formats checked except the input format (mirrors original behavior).
     """
     try:
       ext = detect_input_format(input_path)
@@ -411,6 +663,10 @@ class ConvertFontApp(ctk.CTk):
     if not os.path.isfile(input_path):
       messagebox.showerror("Convert", f"Input file not found:\n{input_path}")
       return
+
+    # Persist immediately before running
+    self._push_recent(input_path)
+    self._save_font_settings(input_path)
 
     out_dir = self._output_dir_var.get().strip() or None
 
@@ -460,9 +716,7 @@ class ConvertFontApp(ctk.CTk):
 
       _log("[🧾 PLAN] " + (", ".join(planned) if planned else "(none)"))
 
-      # Run conversion; we also update progress by watching log emissions.
-      # convert_font returns per-format results; we can compute progress after.
-      results = convert_font(
+      results = font_convert(
         input_file=input_path,
         output_dir=out_dir,
         formats=formats_for_core,
