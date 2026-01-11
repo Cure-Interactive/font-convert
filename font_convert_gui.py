@@ -149,7 +149,7 @@ class ConvertFontApp(ctk.CTk):
     )
 
     # --- Window ---
-    self.title("Convert Font (TTF/OTF/WOFF/WOFF2/SVG)")
+    self.title("Convert Font")
     self.geometry("920x620")
     self.minsize(860, 560)
 
@@ -185,14 +185,13 @@ class ConvertFontApp(ctk.CTk):
 
     self._progress_var = tk.DoubleVar(value=0.0)
 
-    # Recent dropdown var
-    self._recent_var = tk.StringVar(value="")
+    # Input dropdown uses _input_path_var (typeable CTkComboBox); no separate recent var.
 
     # --- Layout ---
     self._build_ui()
 
-    # Populate recent dropdown
-    self._refresh_recent_menu()
+    # Populate input dropdown from recent history
+    self._refresh_input_menu()
 
     # Poll events queue.
     self.after(50, self._poll_events)
@@ -239,49 +238,24 @@ class ConvertFontApp(ctk.CTk):
     self._max_recent = int(self._app_cfg.max_recent)
     self._recent_files = list(self._app_cfg.recent_files)
     save_app_config(self._APP_CONFIG_PATH, self._app_cfg)
-    self._refresh_recent_menu()
+    self._refresh_input_menu()
 
-  def _refresh_recent_menu(self) -> None:
+  def _refresh_input_menu(self) -> None:
     """
-    Update the Recent dropdown values.
+    Update the Input Font File dropdown values from recent history.
+    Uses CTkComboBox (typeable).
     """
     values = list(self._recent_files)
     if not values:
       values = ["(none)"]
-      self._recent_var.set("(none)")
-      try:
-        self._recent_menu.configure(values=values, state="disabled")
-      except Exception:
-        pass
-      return
 
-    # If current selection invalid, set to the first item.
-    current = self._recent_var.get().strip()
-    if current not in values:
-      self._recent_var.set(values[0])
+    # Update dropdown list
+    self._input_entry.configure(values=values, state="normal")
 
-    try:
-      self._recent_menu.configure(values=values, state="normal")
-    except Exception:
-      pass
-
-  def _on_recent_selected(self, value: str) -> None:
-    """
-    Called when the user selects a recent file from the dropdown.
-    """
-    v = (value or "").strip()
-    if not v or v == "(none)":
-      return
-
-    if not os.path.isfile(v):
-      # Remove dead entry and refresh.
-      self._recent_files = [x for x in self._recent_files if x != v]
-      self._save_app_config()
-      self._refresh_recent_menu()
-      messagebox.showerror("Recent File Missing", f"This file no longer exists:\n{v}")
-      return
-
-    self._select_input_font(v, source="recent")
+    # If current input is empty, prefer the most recent real path
+    cur = (self._input_path_var.get() or "").strip()
+    if (not cur) and values and values[0] != "(none)":
+      self._input_path_var.set(values[0])
 
   # =============================================================================
   # PERSISTENCE (PER-FONT SETTINGS)
@@ -377,29 +351,19 @@ class ConvertFontApp(ctk.CTk):
     top = ctk.CTkFrame(outer, corner_radius=12)
     top.pack(fill="x", padx=12, pady=(12, 8))
 
-    # Recent row
-    row0 = ctk.CTkFrame(top, fg_color="transparent")
-    row0.pack(fill="x", padx=10, pady=(10, 6))
-
-    ctk.CTkLabel(row0, text="Recent:", width=140, anchor="w").pack(side="left")
-
-    self._recent_menu = ctk.CTkOptionMenu(
-      row0,
-      variable=self._recent_var,
-      values=["(none)"],
-      command=self._on_recent_selected,
-      dynamic_resizing=False,
-      width=680,
-    )
-    self._recent_menu.pack(side="left", fill="x", expand=True, padx=(0, 8))
-
     # Input row
     row1 = ctk.CTkFrame(top, fg_color="transparent")
-    row1.pack(fill="x", padx=10, pady=(0, 6))
+    row1.pack(fill="x", padx=10, pady=(10, 6))
 
     ctk.CTkLabel(row1, text="Input Font File:", width=140, anchor="w").pack(side="left")
 
-    self._input_entry = ctk.CTkEntry(row1, textvariable=self._input_path_var)
+    self._input_entry = ctk.CTkComboBox(
+      row1,
+      variable=self._input_path_var,
+      values=list(self._recent_files) if self._recent_files else ["(none)"],
+      command=self._on_input_combo_selected,
+      state="normal",
+    )
     self._input_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
     ctk.CTkButton(row1, text="Browse…", width=110, command=self._pick_input).pack(side="left")
@@ -529,6 +493,16 @@ class ConvertFontApp(ctk.CTk):
     self._log.delete("1.0", "end")
     self._append_log("[🧹 CLEARED]")
 
+  def _on_input_combo_selected(self, value: str) -> None:
+    """
+    Called when the user picks an item from the Input Font File dropdown.
+    """
+    v = (value or "").strip()
+    if not v or v == "(none)":
+      return
+
+    self._select_input_font(v, source="recent")
+
   def _select_input_font(self, path: str, source: str = "browse") -> None:
     """
     Centralized “select input font” behavior:
@@ -547,10 +521,6 @@ class ConvertFontApp(ctk.CTk):
 
     self._input_path_var.set(path)
     self._push_recent(path)
-
-    # Reflect selection in Recent dropdown (show the actual path string)
-    if path in self._recent_files:
-      self._recent_var.set(path)
 
     # Apply saved settings (or defaults)
     self._apply_font_settings_or_defaults(path)
