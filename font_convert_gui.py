@@ -44,6 +44,7 @@ from font_convert_core import (
   detect_input_format,
   load_app_config,
   load_font_settings,
+  make_tee_log_fn,
   norm_path,
   now_iso_local,
   push_recent_file,
@@ -668,8 +669,14 @@ class ConvertFontApp(ctk.CTk):
     """
     Worker thread for conversion.
     """
-    def _log(line: str) -> None:
+    def _ui_log(line: str) -> None:
       self._events.put(UiEvent(type="log", message=line))
+
+    tee_log, log_path = make_tee_log_fn(
+      self._SCRIPT_DIR,          # => "<scriptdir>/_log"
+      prefix="font_convert_gui",
+      forward=_ui_log,
+    )
 
     try:
       # Progress: estimate by number of requested outputs.
@@ -684,14 +691,15 @@ class ConvertFontApp(ctk.CTk):
       total = max(1, len(planned))
       done = 0
 
-      _log("[🧾 PLAN] " + (", ".join(planned) if planned else "(none)"))
+      tee_log(f"[🧾 FILE] {log_path}")
+      tee_log("[🧾 PLAN] " + (", ".join(planned) if planned else "(none)"))
 
       results = font_convert(
         input_file=input_path,
         output_dir=out_dir,
         formats=formats_for_core,
         overwrite=overwrite,
-        log=_log,
+        log=tee_log,
       )
 
       # Update progress using results count.

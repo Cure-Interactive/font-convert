@@ -17,10 +17,11 @@ Usage:
 
 from __future__ import annotations
 
+import os
 import sys
 from typing import Optional
 
-from font_convert_core import font_convert, load_font_settings
+from font_convert_core import font_convert, load_font_settings, make_tee_log_fn
 
 
 def _stdout_log(line: str) -> None:
@@ -68,13 +69,22 @@ def main(argv: Optional[list[str]] = None) -> int:
 
       _stdout_log("[💾 CFG] Using per-font settings file if present.")
 
+    script_dir = os.path.abspath(os.path.dirname(__file__))
+    tee_log, log_path = make_tee_log_fn(
+      script_dir,               # => "<scriptdir>/_log"
+      prefix="font_convert_cli",
+      forward=_stdout_log,
+    )
+    tee_log(f"[🧾 FILE] {log_path}")
+
     font_convert(
       input_file=input_font_file,
       output_dir=output_dir,
       formats=formats,
       overwrite=overwrite,
-      log=_stdout_log,
+      log=tee_log,
     )
+
   except Exception as e:
     print(f"[❌ ERROR] {e}")
     return 2
