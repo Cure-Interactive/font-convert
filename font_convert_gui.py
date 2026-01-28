@@ -57,6 +57,35 @@ from font_convert_core import (
 # =============================================================================
 
 # =============================================================================
+# Windows Taskbar Identity (AppUserModelID)
+# =============================================================================
+
+def set_windows_app_user_model_id(app_id: str) -> None:
+  """
+  Set an explicit Windows AppUserModelID for this process (best-effort).
+
+  Why this matters:
+  - Windows uses AppUserModelID for taskbar grouping and often which icon is shown.
+  - Without it, you may see the python.exe icon or inconsistent taskbar behavior.
+
+  Notes:
+  - No-op on non-Windows.
+  - Call this BEFORE creating the Tk/CTk window (i.e., early in main()).
+  """
+  try:
+    if os.name != "nt":
+      return
+
+    import ctypes  # stdlib, Windows-only usage
+
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(str(app_id))
+  except Exception:
+    # Best-effort; do not break app startup.
+    return
+
+APP_USER_MODEL_ID = "CureInteractive.FontConvert"
+
+# =============================================================================
 # Window Icon (title bar / taskbar best-effort)
 # =============================================================================
 
@@ -132,6 +161,7 @@ def _open_folder(path: str) -> bool:
   except Exception:
     return False
 
+APP_TITLE = "Font Convert - Cure Interactive"
 
 class ConvertFontApp(ctk.CTk):
   """
@@ -150,7 +180,7 @@ class ConvertFontApp(ctk.CTk):
     )
 
     # --- Window ---
-    self.title("Convert Font")
+    self.title(APP_TITLE)
     self.geometry("920x620")
     self.minsize(860, 560)
 
@@ -743,6 +773,9 @@ def main() -> None:
   """
   App entrypoint.
   """
+  # Must happen early for best taskbar behavior on Windows.
+  set_windows_app_user_model_id(APP_USER_MODEL_ID)
+
   app = ConvertFontApp()
   app.mainloop()
 
