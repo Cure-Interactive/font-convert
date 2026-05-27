@@ -1,240 +1,53 @@
-# Convert Font (GUI + CLI)
+# Font Convert Wiki
 
-This tool converts a **single font file** into other common font formats.
+Font Convert converts one font file into other common web and desktop font formats.
 
-✅ Supported: **TTF, OTF, WOFF, WOFF2, SVG**  
-❌ Not supported: **EOT** (use an online converter if you need EOT)
-
-You can use it as:
-
-- **GUI app** (recommended)
-- **Command line** (CLI)
-
----
-
-## Quick Start (minimum steps)
-
-### Windows (PowerShell)
-
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python font_convert_gui.py
-````
-
-### Linux / macOS
+## Quick Start
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+python setup.py --venv
 python font_convert_gui.py
 ```
 
----
-
-## Install / Setup (step-by-step)
-
-### 1) Install Python
-
-You need **Python 3.10+**.
-
-To check:
+Manual install:
 
 ```bash
-python --version
-```
-
-On Windows, if `python` doesn’t work, try:
-
-```powershell
-py --version
-```
-
-### 2) Open a terminal in the tool folder
-
-Open the folder where these files are located:
-
-- `font_convert_gui.py`
-- `requirements.txt`
-
-Then open a terminal **in that folder**.
-
-### 3) Create a virtual environment (recommended)
-
-This keeps the install clean and avoids messing with your system Python.
-
-#### Windows (PowerShell)
-
-```powershell
-py -m venv .venv
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-```
-
-If activation is blocked, run this once (current session only):
-
-```powershell
-Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process
-.\.venv\Scripts\Activate.ps1
-```
-
-#### Windows (CMD)
-
-```bat
-py -m venv .venv
-.\.venv\Scripts\activate.bat
-```
-
-#### Linux / macOS
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-### 4) Install dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-**WOFF2 note:**
-WOFF2 conversion requires `brotli`. It is included in `requirements.txt`, but if WOFF2 fails later, reinstall it:
-
-```bash
-pip install brotli
-```
-
----
-
-## Using the GUI (recommended)
-
-### Start the app
-
-```bash
+python -m pip install -r requirements.txt
 python font_convert_gui.py
 ```
 
-### Most common workflow (simple)
+On Linux or macOS, use `source .venv/bin/activate`.
 
-1. Click **Browse…** next to **Input Font File**
-2. Select your font file (`.ttf`, `.otf`, `.woff`, `.woff2`, `.svg`)
-3. (Optional) Choose an **Output Folder**
+## GUI Workflow
 
-   - If you leave it blank, outputs will be placed **next to the input file**
-4. Click **Convert**
-5. Watch the **Log** and **Progress** bar
-6. Click **Open Output Folder** to view results
+1. Start `font_convert_gui.py`.
+2. Choose an input font file.
+3. Choose the target formats.
+4. Optionally choose an output folder.
+5. Click Convert.
 
-### What gets created
+If no output folder is selected, converted files are written next to the source font.
 
-The tool will create the same font name in other formats.
-
-Example input:
-
-- `MyFont.ttf`
-
-Outputs (attempted):
-
-- `MyFont.otf`
-- `MyFont.woff`
-- `MyFont.woff2`
-- `MyFont.svg`
-
-### Choosing formats (checkboxes)
-
-- By default, it converts to **everything except the input’s format**
-- You can uncheck formats you don’t want
-- If you select **WOFF2** and `brotli` isn’t installed, the log will warn you
-
-### Overwrite option
-
-- **Overwrite OFF (default):** existing files are **skipped**
-- **Overwrite ON:** existing output files are **replaced**
-
----
-
-## Using the Command Line (CLI)
-
-### Convert one file
+## CLI Workflow
 
 ```bash
 python font_convert_cli.py path/to/font.ttf
 ```
 
-Examples:
+The CLI attempts all supported output formats except the input format.
 
-```bash
-python font_convert_cli.py "C:\Fonts\MyFont.ttf"
-python font_convert_cli.py ./fonts/MyFont.otf
-```
+## Supported Formats
 
-What happens:
+- `.ttf`
+- `.otf`
+- `.woff`
+- `.woff2`
+- `.svg`
 
-- Converts into **all other supported formats**
-- Outputs go **beside the input file** (same folder)
-- Prints success/failure lines in the terminal
+WOFF2 conversion depends on `brotli`, which is listed in `requirements.txt`.
 
----
+## Runtime Files
 
-## Troubleshooting (most common issues)
-
-### WOFF2 fails / mentions brotli
-
-Fix:
-
-```bash
-pip install brotli
-```
-
-### “No module named customtkinter” or “fontTools”
-
-Your dependencies didn’t install (or you’re not in the venv).
-
-Make sure your venv is activated, then run:
-
-```bash
-pip install -r requirements.txt
-```
-
-### Convert button does nothing / no outputs
-
-Check:
-
-- Did you select a supported file type?
-- Look at the **Log** area for an error message.
-
-### Permission error writing files
-
-Choose an output folder you can write to (like your Desktop or Documents).
-
-### EOT output?
-
-Not supported by this tool. Use an online converter for EOT.
-
----
-
-## Updating / Reinstalling (safe method)
-
-If something gets weird, reinstall inside the venv:
-
-```bash
-pip install --upgrade --force-reinstall -r requirements.txt
-```
-
----
-
-## Closing / Cleaning up
-
-To stop using the virtual environment:
-
-```bash
-deactivate
-```
-
-To remove everything this tool installed:
-
-- delete the `.venv/` folder
-
----
+The GUI may create local runtime files such as `config.json` or `_log/`. Those files are ignored by Git.
