@@ -50,4 +50,4 @@ WOFF2 conversion depends on `brotli`, which is listed in `requirements.txt`.
 
 ## Runtime Files
 
-The GUI may create local runtime files such as `config.json` or `_log/`. Those files are ignored by Git.
+The GUI may create local runtime files such as `config.json` or `__log/`. Those files are ignored by Git.

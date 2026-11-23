@@ -71,7 +71,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     script_dir = os.path.abspath(os.path.dirname(__file__))
     tee_log, log_path = make_tee_log_fn(
-      script_dir,               # => "<scriptdir>/_log"
+      script_dir,               # => "<scriptdir>/__log"
       prefix="font_convert_cli",
       forward=_stdout_log,
     )

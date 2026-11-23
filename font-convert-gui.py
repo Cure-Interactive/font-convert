@@ -703,7 +703,7 @@ class ConvertFontApp(ctk.CTk):
       self._events.put(UiEvent(type="log", message=line))
 
     tee_log, log_path = make_tee_log_fn(
-      self._SCRIPT_DIR,          # => "<scriptdir>/_log"
+      self._SCRIPT_DIR,          # => "<scriptdir>/__log"
       prefix="font_convert_gui",
       forward=_ui_log,
     )

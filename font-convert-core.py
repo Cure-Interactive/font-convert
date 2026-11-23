@@ -61,21 +61,21 @@ from fontTools.ttLib import TTFont
 SUPPORTED_FORMATS: Tuple[str, ...] = ("ttf", "otf", "woff", "woff2", "svg")
 
 # =============================================================================
-# Logging (file sink) — always write to "_log"
+# Logging (file sink) — always write to "__log"
 # =============================================================================
 
 def ensure_log_dir(base_dir: str) -> str:
   """
-  Ensure a "_log" folder exists under base_dir.
+  Ensure a "__log" folder exists under base_dir.
 
   Args:
     base_dir:
-      The folder that should contain "_log".
+      The folder that should contain "__log".
 
   Returns:
-    Absolute path to the "_log" folder.
+    Absolute path to the "__log" folder.
   """
-  d = os.path.join(os.path.abspath(base_dir), "_log")
+  d = os.path.join(os.path.abspath(base_dir), "__log")
   os.makedirs(d, exist_ok=True)
   return d
 
@@ -85,7 +85,7 @@ def build_run_log_path(log_dir: str, prefix: str = "run") -> str:
   Create a timestamped log file path inside log_dir.
 
   Example:
-    _log/run_2026-01-18T21-03-44.log
+    __log/run_2026-01-18T21-03-44.log
   """
   ts = now_iso_local().replace(":", "-").replace("T", "-")
   return os.path.join(log_dir, f"{prefix}_{ts}.log")
@@ -98,7 +98,7 @@ def make_tee_log_fn(
   forward: Optional[LogFn] = None,
 ) -> tuple[LogFn, str]:
   """
-  Create a log function that ALWAYS appends to a file in base_dir_for_log/_log,
+  Create a log function that ALWAYS appends to a file in base_dir_for__log/__log,
   and optionally forwards to another log callback (GUI textbox, stdout, etc).
 
   Returns:
